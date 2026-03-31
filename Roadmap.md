@@ -12,6 +12,4 @@
 ## Next
 
 - [ ] Increase MAX_RPM to 5.0 with DM542T
-
 - [ ] Assembly guide
-de
