@@ -6,7 +6,7 @@
 - **Python** PlatformIO bundled Python (system Python 3.14 is incompatible)
 - **GUITION JC4880P443C** ESP32-P4 4.3" Touch Display dev board
 - **USB-C cable** for power and serial
-- **Hardware:** TB6600 driver, NEMA 23 motor, 24V PSU, 10k pot, NC E-STOP button
+- **Hardware:** Stepper driver, NEMA 23 motor, 24–36V motor PSU (**36V optimal**, **24V** works), 10k pot, NC E-STOP button
 
 See [[Hardware Setup]] for full wiring details.
 
@@ -66,7 +66,7 @@ Expected boot output:
 - [ ] Touch responds to taps
 - [ ] Press START — motor rotates at set RPM
 - [ ] Turn potentiometer — RPM changes during rotation
-- [ ] Press +/- buttons — RPM changes during rotation
+- [ ] Turn pot on main screen — workpiece RPM changes during rotation (main has no +/-; use **Jog** screen +/- for jog speed if needed)
 - [ ] Toggle direction switch — motor reverses
 - [ ] Press STOP — motor decelerates and stops
 - [ ] Press E-STOP — motor halts instantly, red overlay appears
@@ -80,30 +80,31 @@ Expected boot output:
 All parameters are in `src/config.h`:
 
 ```cpp
-#define MIN_RPM         0.02f     // Minimum workpiece RPM
-#define MAX_RPM         1.0f      // Maximum workpiece RPM (temporary)
-#define GEAR_RATIO      199.5f    // Worm gear ratio (60 * 133 / 40)
-#define ACCELERATION    10000     // Steps/s^2
-#define START_SPEED     100       // Hz minimum for motor start
+#define MIN_RPM         0.001f    // Minimum workpiece RPM (see src/config.h)
+#define MAX_RPM         3.0f      // Absolute ceiling for max RPM / firmware clamp
+#define GEAR_RATIO      (60.0f * 72.0f / 40.0f)   // = 108, total 1:108
+#define START_SPEED     100       // Hz — accel ramp start (config.h)
+// Default acceleration steps/s² is 7500 from factory SystemSettings (storage.cpp), editable in Motor Config (NVS)
 ```
 
-Settings can also be changed from the touchscreen via **Settings > Motor Config** and are persisted to LittleFS.
+Settings can also be changed from the touchscreen via **Settings > Motor Config** and are persisted to **NVS** (namespace `wrot`, key `cfg`; see repository README *Persistence (NVS)*).
 
 ## Wiring Summary
 
 | ESP32 Pin | Function | Connect To |
 |-----------|----------|------------|
-| GPIO 50 | STEP (Output) | TB6600 PUL+ |
-| GPIO 51 | DIR (Output) | TB6600 DIR+ |
-| GPIO 52 | ENABLE (Output) | TB6600 ENA- |
+| GPIO 50 | STEP (Output) | Driver PUL+ |
+| GPIO 51 | DIR (Output) | Driver DIR+ |
+| GPIO 52 | ENABLE (Output) | Driver ENA- |
 | GPIO 49 | POT (ADC Input) | 10k Pot wiper |
 | GPIO 29 | DIR SW (Input) | CW/CCW toggle |
 | GPIO 34 | E-STOP (Input, ISR) | NC E-STOP button |
-| GPIO 35 | PEDAL POT (ADC) | Foot pedal pot (optional) |
+| GPIO 35 | (no ADC) | Digital only |
 | GPIO 33 | PEDAL SW (Input) | Foot pedal switch (optional) |
+| I2C (GPIO 7/8) | ADS1115 | Pedal pot ADC (optional, addr 0x48) |
 
-**Reserved pins (do NOT use):** GPIO 28 (C6_U0TXD), GPIO 32 (C6_U0RXD) — PCB-routed to C6 co-processor for WiFi/BLE.
+**Reserved:** GPIO 28 / 32 are routed to the ESP32-C6 on the PCB — do not use as application GPIO without the GUITION schematic. See `docs/HARDWARE_SETUP.md` §Reserved pins.
 
-All TB6600 minus pins (PUL-, DIR-, ENA-) connect to ESP32 GND.
+All driver minus pins (PUL-, DIR-, ENA-) connect to ESP32 GND.
 
-See [[Hardware Setup]] for full details with diagrams.
+See [[Hardware Setup]] for full details with dia
