@@ -5,17 +5,17 @@
 ### Motor does not move
 - Check STEP/DIR/ENA wiring continuity
 - Verify ENA pin logic: HIGH = disabled, LOW = enabled
-- Confirm TB6600 power supply outputs 24V at >=5A
+- Confirm motor supply is in range (24V or 36V on driver `VM`) at >=5A; **36V** is optimal if wiring and driver allow it
 - Check that microstepping DIP switches match the UI setting
 
 ### Motor stalls under load
-- TB6600 has no anti-resonance DSP — stalling at certain RPMs is expected
+- Basic PUL/DIR drivers have no anti-resonance DSP — stalling at certain RPMs is expected
 - Use 1/8 or finer microstepping to reduce resonance
 - DM542T upgrade planned with built-in anti-resonance
 
 ### Motor stalls at low RPM with 1/4 microstepping
 - NEMA 23 resonance zone is 100-300 motor RPM
-- At 0.5 RPM workpiece: motor speed = 0.5 x 199.5 x 3.75 = 374 RPM (above resonance zone)
+- At 0.5 RPM workpiece: motor speed ≈ 0.5 x 108 x 3.75 = 202.5 RPM (above coarse-microstep resonance zone for some drivers)
 - Solution: use 1/8 microstepping or upgrade to DM542T
 
 ### Wrong rotation direction
@@ -23,13 +23,16 @@
 - Or physically reverse one motor coil pair (A+ and A-)
 
 ### Speed not changing during rotation
-- Ensure firmware is v2.0.0 or newer (includes `applySpeedAcceleration()` fix)
+- Ensure firmware is v2.0.2 or newer (includes `applySpeedAcceleration()` fix)
 - Check that potentiometer ADC reads change in debug log
+- **v2.0.4+:** On the **main** screen, RPM is adjusted with the **potentiometer only** — there are no **+/-** touch buttons there. Use **Jog** (or load a program) for touch-based RPM tweaks where the UI provides them.
+
+### Main screen: missing +/- buttons (v2.0.4+)
+- **By design:** touchscreen **+/-** for workpiece RPM were removed from `SCREEN_MAIN` to simplify pot-only operation. Jog RPM still has **+/-** on `SCREEN_JOG`.
 
 ### Direction switch not working
 - Enable it in Settings > Motor Config > Direction Switch
 - Verify physical wire is on GPIO 29 (not GPIO 28, which is C6_U0TXD)
-- GPIO 28/32 are reserved for WiFi/BLE — cannot be used for GPIO
 
 ## Display Issues
 
@@ -51,8 +54,15 @@
 - montserrat_48 and larger will crash ESP32-P4
 
 ### Blue flash during settings save
-- Storage writes can block for >5ms, pre-empting display refresh
-- This is normal — the flash lasts one frame cycle
+- NVS writes can block briefly while flash cache is toggled; firmware sets `g_flashWriting` to limit visible glitches
+- Allow **1-2 seconds** after edits — `storageTask` debounces settings (~1s) and presets (~500ms)
+
+## Storage
+
+### Settings or presets not persisting
+- Current firmware stores data in **NVS** (namespace `wrot`, keys `cfg` and `prs`), not LittleFS files
+- Wait for debounced flush (1-2 seconds) after saving
+- After a full flash erase, re-enter settings and presets; ensure the partition table includes an **NVS** data partition
 
 ## Build Issues
 
@@ -83,47 +93,40 @@
 - If pot doesn't reach 0 RPM, calibrate ADC reference in `speed.cpp`
 
 ### Buttons don't change RPM during rotation
-- Firmware v2.0.0 uses `speed_request_update()` (thread-safe flag pattern)
+- Firmware v2.0.2 uses `speed_request_update()` (thread-safe flag pattern)
 - UI callbacks never call `speed_apply()` directly
 
 ### RPM gauge doesn't show below 0.1
-- v2.0.0 uses 2-decimal precision and `MAX_RPM * 100` gauge range
-- MIN_RPM is 0.02
-
-## WiFi / BLE Issues
-
-### WiFi scan causes bluescreen
-- WiFi API is NOT thread-safe on ESP32-P4 (shared SDIO bus to C6)
-- All WiFi calls go through `wifi_process_pending()` in storageTask — never from UI thread
-
-### BLE data corruption
-- BLE notify was flooding SDIO bus, causing write callback corruption
-- Rate-limited to 500ms max notify interval
-- BLE write callbacks use pending flags, processed in `ble_update()`
-
-### GPIO 28 / 32 causes problems
-- These pins are PCB-routed to ESP32-C6 for WiFi/BLE (C6_U0TXD / C6_U0RXD)
-- WiFi.begin() and BLEDevice::init() claim these pins
-- Do NOT use them for GPIO — dir switch moved to GPIO 29
+- Gauge scaling follows `MIN_RPM` / max RPM from settings; firmware `MIN_RPM` is **0.001** (`config.h`)
+- If the gauge looks “stuck”, confirm Motor Config **max RPM** and preset RPM are within range
 
 ## Safety
 
 ### E-STOP not working
-- Verify NC button wiring: GPIO 34 -> button -> GND
-- Button should hold GPIO LOW; pressing breaks circuit -> pulls HIGH -> ISR fires
-- No external pull-up needed (internal INPUT_PULLUP enabled)
+- Verify wiring matches firmware: **safe = GPIO 34 HIGH**, **fault = GPIO 34 LOW**; ISR is **FALLING** (see `safety.cpp`, `docs/HARDWARE_SETUP.md`)
+- Firmware calls `pinMode(PIN_ESTOP, INPUT_PULLUP)` — add **external** pull-up / RC if leads are long or noisy (see `EMI_MITIGATION.md`, `config.h` notes on GPIO34)
 
 ### Motor moves on boot
 - Firmware sets ENA HIGH (disabled) before any motor init
 - If motor moves on boot, check for hardware wiring issue with ENA pin
 
 ### E-STOP reset doesn't work
-- Tap the red overlay to dismiss — sets `g_uiResetPending` flag
+- Tap the red overlay to dismiss — sets `g_uiResetPending.store(true, std::memory_order_release)` (declared in `src/app_state.h`)
 - `controlTask` on Core 0 processes the reset via `safety_check_ui_reset()`
 - State transitions use CAS pattern to prevent race conditions
 
+### ESTOP triggered at power-on even though the button isn't pressed
+- GPIO34 has **no internal pull-up** on ESP32-P4 and can float during boot if the E-STOP loop is disconnected or long-wired
+- v2.0.5+: `safety_init()` samples `PIN_ESTOP` three times with 500 µs spacing after `INPUT_PULLUP` + 2 ms settle, and requires ≥2/3 LOW before treating ESTOP as pressed. If you still see "ESTOP=PRESSED (low samples X/3)" with the button released, add an **external pull-up** to 3V3 (e.g. 10 kΩ) on the E-STOP input and/or shorten/shield the wiring (see `EMI_MITIGATION.md`).
+
 ## Keyboard Crash
 
-### Typing in WiFi/BT/Program Edit causes crash
+### Typing in Program Edit causes crash
 - Keyboard close/delete from inside LVGL event callback causes use-after-free
-- Fixed with deferred cleanup pattern: callback sets flag, cleanup in next update cycle
+- Fixed in v2.0.2: deferred cleanup pattern with `*ClosePending` flags + `lv_obj_delete_async()`
+- `screen_*_invalidate_widgets()` functions prevent dangling pointers after theme changes
+
+### Crash after navigating many screens (IWDT timeout)
+- Fixed in v2.0.2: `g_stepperMutex` changed from spinlock (`portMUX_TYPE`) to FreeRTOS mutex (`SemaphoreHandle_t`)
+- The spinlock disabled interrupts on both cores during cross-core contention, causing Interrupt WDT timeout
+- FreeRTOS mutex blocks via scheduler without disabling interrupts
