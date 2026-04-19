@@ -2,12 +2,12 @@
 
 ## Dual-Core FreeRTOS Design
 
-The controller runs on ESP32-P4's dual-core RISC-V processor, with an ESP32-C6 co-processor connected via SDIO for WiFi and BLE.
+The controller runs on ESP32-P4's dual-core RISC-V processor.
 
 ```
 CORE 0 (Real-time)              CORE 1 (UI)
 ========================         ========================
-safetyTask  (pri 5, 2KB)        lvglTask    (pri 2, 64KB)
+safetyTask  (pri 5, 4KB)        lvglTask    (pri 2, 64KB)
 motorTask   (pri 4, 5KB)        storageTask (pri 1, 12KB)
 controlTask (pri 3, 4KB)
 ```
@@ -15,6 +15,8 @@ controlTask (pri 3, 4KB)
 **Critical rule:** All `lv_*` calls must come from `lvglTask` on Core 1 only. Motor control functions on Core 0 must never call LVGL directly.
 
 **WDT:** motorTask, controlTask, safetyTask are subscribed to TWDT. lvglTask and storageTask are NOT subscribed (they do blocking I/O that can exceed WDT timeout).
+
+**Flash safety:** `CONFIG_SPIRAM_FETCH_INSTRUCTIONS=y` + `CONFIG_SPIRAM_RODATA=y` keeps code reachable when flash cache is disabled during **NVS** (and any filesystem) writes. Settings/presets use NVS `putBytes`, not LittleFS `.tmp` + rename. IWDT timeout is 2000ms (`CONFIG_ESP_INT_WDT_TIMEOUT_MS=2000`).
 
 ## State Machine
 
@@ -43,27 +45,35 @@ Any  ──> ESTOP   ──> IDLE (manual reset via Core 0)
 ## Thread Safety Patterns
 
 ### Pending-Flag Pattern (UI -> Core 0)
-UI callbacks on Core 1 set volatile flags. Core 0 tasks check and execute within their cycle:
+UI callbacks on Core 1 set `std::atomic` flags with `memory_order_release`. Core 0 tasks check them with `memory_order_acquire` and execute within their cycle. `volatile` alone is insufficient on RISC-V SMP, so all cross-core flags are `std::atomic` with explicit memory ordering. The canonical list of cross-core atomics is declared in `src/app_state.h` and defined in `src/app_state.cpp` (`g_estopPending`, `g_estopTriggerMs`, `g_uiResetPending`, `g_wakePending`, `g_flashWriting`, `g_screenRedraw`, `g_dir_switch_cache`, `motorConfigApplyPending`).
+
 ```
-UI callback (Core 1)              Core 0 task (every 5ms)
-─────────────────              ────────────────────────
-speed_slider_set(rpm)  ──>
-  sets std::atomic sliderRPM
-  speed_request_update()  ──>  speed_apply()
-  sets speedUpdatePending         checks flag, applies speed
+UI callback (Core 1)                   Core 0 task (every 5ms)
+─────────────────────                ────────────────────────
+speed_slider_set(rpm)     ──>
+  stores std::atomic sliderRPM
+  speed_request_update()  ──>       speed_apply()
+  sets speedUpdatePending             acquire-loads flag, applies speed
+                                      via motor_set_target_milli_hz()
+                                      (encapsulates g_stepperMutex)
 ```
 
 ### CAS State Transition
+`control_transition_to()` uses `std::atomic<SystemState>` with **`memory_order_acquire`** on the initial load, **`memory_order_acq_rel`** on successful `compare_exchange_strong`, **`memory_order_acquire`** on the failure path, and **`memory_order_release`** when publishing `previousState` — so `control_get_state()` (acquire load) sees consistent ordering on both cores.
+
+Pseudocode shape (ordering omitted):
 ```
 bool control_transition_to(SystemState newState) {
-  SystemState expected = currentState.load();
+  SystemState expected = currentState.load(/* acquire */);
   if (!control_is_valid_transition(expected, newState)) return false;
-  return currentState.compare_exchange_strong(expected, newState);
+  if (!currentState.compare_exchange_strong(expected, newState /* acq_rel / acquire */)) return false;
+  previousState.store(expected /* release */);
+  return true;
 }
 ```
 
 ### Mutex-Protected Stepper
-All FastAccelStepper calls wrapped in `g_stepperMutex`:
+All FastAccelStepper calls wrapped in `g_stepperMutex` (`SemaphoreHandle_t`, FreeRTOS mutex — NOT a spinlock):
 ```
 xSemaphoreTake(g_stepperMutex, portMAX_DELAY);
 stepper->setSpeedInMilliHz(mhz);
@@ -71,8 +81,15 @@ stepper->applySpeedAcceleration();
 xSemaphoreGive(g_stepperMutex);
 ```
 
+Previously a `portMUX_TYPE` spinlock, which disabled interrupts and caused IWDT crashes when contended across cores. FreeRTOS mutex blocks via scheduler, keeping tick interrupts enabled.
+
 ### Storage Mutex
 Preset vector access protected by `g_presets_mutex` semaphore. Copy-based API: `storage_get_preset()` returns a copy, never a pointer.
+
+### LVGL Object Deletion Safety
+- **Never use `lv_obj_delete()` in event callbacks** for the triggering object — use `lv_obj_delete_async()`
+- Keyboard/numpad cleanup uses `*ClosePending` flags, actual deletion deferred to `screen_*_update()` cycle
+- `screens_reinit()` calls `screen_*_invalidate_widgets()` for all screens with static widget pointers
 
 ## Module Breakdown
 
@@ -97,26 +114,23 @@ Preset vector access protected by `g_presets_mutex` semaphore. Copy-based API: `
 ### `src/safety/` — Emergency Stop
 
 Two-layer ESTOP architecture:
-1. **ISR layer (<0.5ms):** GPIO 34 interrupt calls `stepper->forceStop()` and sets ENA HIGH
-2. **Task layer (<5ms):** `safetyTask` debounces and transitions to STATE_ESTOP
+1. **ISR layer (<0.5ms):** GPIO 34 interrupt sets ENA HIGH via direct register write + sets `g_estopPending.store(true, std::memory_order_release)` + `g_wakePending.store(true, ...)` (NO function calls — flash may be disabled during NVS writes)
+2. **Task layer (<5ms):** `safetyTask` debounces and transitions to STATE_ESTOP; stores `g_estopTriggerMs` on the debounced rising edge
 3. **UI layer:** `lvglTask` shows/hides red overlay based on current state
-4. **Reset:** UI sets `g_uiResetPending`, Core 0 processes via `controlTask`
+4. **Reset:** UI sets `g_uiResetPending.store(true, ...)`, Core 0 processes via `controlTask`
+5. **Boot sampling:** `safety_init()` takes 3 samples of `PIN_ESTOP` with 500 µs spacing after `INPUT_PULLUP` + 2 ms settle, requires ≥2/3 LOW before treating ESTOP as pressed (GPIO34 has no internal pull-up)
+
+All shared flags (`g_estopPending`, `g_estopTriggerMs`, `g_uiResetPending`, `g_wakePending`) are declared in `src/app_state.h` / defined in `src/app_state.cpp` — single source of truth.
 
 ### `src/storage/` — Persistence
 
-- **LittleFS** filesystem for non-volatile storage
-- **ArduinoJson** for structured data serialization
-- 16 program presets max, system settings
-- Debounced writes: 500ms presets, 1000ms settings
-- `wifi_process_pending()` handles all WiFi API calls (thread-safe)
-
-### `src/ble/` — Bluetooth
-
-- **NimBLE** via Arduino BLE (baked into arduino-esp32 3.3.x)
-- **ESP-Hosted** SDIO transport to ESP32-C6 co-processor
-- **NUS service:** Command (RX), State+RPM+Direction (TX)
-- **Rate limiting:** Notify at 500ms max to avoid SDIO saturation
-- **Pending flags:** Write callbacks set flags, processed in `ble_update()`
+- **NVS** via Arduino `Preferences`, namespace `wrot`, keys `cfg` (settings JSON blob) and `prs` (presets JSON array)
+- **ArduinoJson** serializes structs to UTF-8 JSON, stored with `putBytes` / read with `getBytes`
+- Up to **16** presets; mutexes: `g_nvs_mutex`, `g_presets_mutex`, `g_settings_mutex`
+- Debounced writes in `storageTask`: ~**500 ms** presets, ~**1000 ms** settings (`storage_flush()`)
+- **Legacy migration:** if NVS keys are empty, one-time copy from LittleFS `/settings.json` and `/presets.json` when that partition exists
+- **UI:** `g_flashWriting` pauses LVGL-sensitive paths during NVS commits to reduce visible glitches
+- storageTask NOT subscribed to WDT (blocking flash I/O)
 
 ### `src/ui/` — User Interface
 
@@ -125,8 +139,10 @@ Two-layer ESTOP architecture:
 | `display.cpp` | MIPI-DSI ST7701S init, GT911 touch, LEDC backlight |
 | `lvgl_hal.cpp` | LVGL display driver, flush callback, dim control |
 | `screens.cpp` | Screen registry, lazy creation, show/hide management |
-| `theme.h` | Color palette, font definitions, constants |
-| `screens/` | 23 screen files (main, settings, modes, etc.) |
+| `theme.h` | Color palette, font definitions, layout constants (**`MAIN_GAUGE_*`**, **`MAIN_RPM_*`**, **`JOG_RPM_*`**, settings `SET_*`, etc.) |
+| `screens/` | `screen_*.cpp` — 19 `ScreenId` roots + ESTOP overlay module |
+
+**v2.0.4 layout notes:** Main screen semicircular RPM gauge and stacked RPM labels are driven from `theme.h` constants; jog RPM row and right-aligned +/- use **`JOG_RPM_*`**. Main screen has **no** RPM +/- buttons (pot-only on that screen).
 
 ## Display Pipeline
 
@@ -150,5 +166,27 @@ UI (Core 1)                         Motor (Core 0)
 speed_slider_set(rpm)  ──────────>  speed_get_target_rpm() reads atomic
 speed_request_update() ──────────>  speed_apply() checks flag
 control_start_continuous() ──────>  controlTask transitions state (CAS)
-                                       motorTask applies speed
+                                        motorTask applies speed
 ```
+
+## Flash & Storage Safety
+
+ESP32-P4 executes code from external flash. **NVS commits** (and LittleFS, if used) can temporarily disable the flash cache:
+
+```
+NVS commit / flash write  ──>  flash cache DISABLED  ──>  code in flash CRASHES
+                               (code in PSRAM OK)
+```
+
+Mitigations:
+1. **`CONFIG_SPIRAM_FETCH_INSTRUCTIONS=y` + `CONFIG_SPIRAM_RODATA=y`** — moves instructions/rodata to PSRAM
+2. **Deferred UI saves** — UI sets pending flags; `storageTask` performs `putBytes` after debounce
+3. **storageTask not in WDT** — blocking I/O (flash) can exceed 5s timeout
+4. **`g_flashWriting`** — signals active NVS write so the display path can skip work during cache-off windows
+
+## Timer Screen (Countdown)
+
+SCREEN_TIMER provides a visual countdown before rotation starts:
+- Configurable 1-10s delay with progress ring, pulsing number, color transition
+- Starts continuous rotation at countdown zero
+- Settings saved on screen exit only
