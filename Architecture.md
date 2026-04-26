@@ -51,10 +51,9 @@ UI callbacks on Core 1 set `std::atomic` flags with `memory_order_release`. Core
 UI callback (Core 1)                   Core 0 task (every 5ms)
 ─────────────────────                ────────────────────────
 speed_slider_set(rpm)     ──>
-  stores std::atomic sliderRPM
-  speed_request_update()  ──>       speed_apply()
-  sets speedUpdatePending             acquire-loads flag, applies speed
-                                      via motor_set_target_milli_hz()
+  stores atomic target RPM            motorTask polls pot/pedal/input
+                                      speed_apply() computes milli-Hz
+                                      and calls motor_set_target_milli_hz()
                                       (encapsulates g_stepperMutex)
 ```
 
@@ -140,7 +139,7 @@ All shared flags (`g_estopPending`, `g_estopTriggerMs`, `g_uiResetPending`, `g_w
 | `lvgl_hal.cpp` | LVGL display driver, flush callback, dim control |
 | `screens.cpp` | Screen registry, lazy creation, show/hide management |
 | `theme.h` | Color palette, font definitions, layout constants (**`MAIN_GAUGE_*`**, **`MAIN_RPM_*`**, **`JOG_RPM_*`**, settings `SET_*`, etc.) |
-| `screens/` | `screen_*.cpp` — 19 `ScreenId` roots + ESTOP overlay module |
+| `screens/` | `screen_*.cpp` — 21 active `ScreenId` roots + ESTOP overlay module |
 
 **v2.0.4 layout notes:** Main screen semicircular RPM gauge and stacked RPM labels are driven from `theme.h` constants; jog RPM row and right-aligned +/- use **`JOG_RPM_*`**. Main screen has **no** RPM +/- buttons (pot-only on that screen).
 
@@ -164,9 +163,9 @@ Rotation formula:
 UI (Core 1)                         Motor (Core 0)
 ─────────────                        ─────────────
 speed_slider_set(rpm)  ──────────>  speed_get_target_rpm() reads atomic
-speed_request_update() ──────────>  speed_apply() checks flag
-control_start_continuous() ──────>  controlTask transitions state (CAS)
-                                        motorTask applies speed
+pot / pedal update     ──────────>  speed_apply() computes and applies speed
+control_start_continuous() ──────>  controlTask receives overwrite MotionCommand
+                                        motor_set_target_milli_hz() wraps stepper mutex
 ```
 
 ## Flash & Storage Safety
