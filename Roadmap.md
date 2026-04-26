@@ -1,6 +1,17 @@
 # Roadmap
 
-## v2.0.5 — Current Release (cross-core & error-handling cleanup)
+## v2.0.6 — Current Release (diagnostics and preset polish)
+
+### v2.0.6 (2026-04-26)
+- [x] Diagnostics screen with live GPIO/fault/motion-block state
+- [x] RAM event log for START/STOP, pedal, program, state and fault events
+- [x] Pedal Settings screen for GPIO33 arm/disarm and ADS1115 status
+- [x] ProgramExecutor applies direction, workpiece diameter, pulse cycles, step repeats/dwell, soft start and auto-stop timer fields
+- [x] Main START race fix with overwrite command queue and stale STOP cleanup
+- [x] Workpiece diameter stored per STEP preset
+- [x] README, wiki, status and UI SVG documentation sync
+
+## v2.0.5 — cross-core & error-handling cleanup
 
 ### v2.0.5 (2026-04-17)
 - [x] All cross-core `std::atomic` flags centralised in `src/app_state.h` / `app_state.cpp` (single source of truth)
@@ -43,7 +54,7 @@
 - [x] Display/Motor Config UI polish
 
 ### v2.0.0 Features (2026-04-03)
-- [x] 19 LVGL root screens + E-STOP overlay (settings, system info, calibration, motor config, etc.)
+- [x] 21 active LVGL root screens + E-STOP overlay (settings, diagnostics, pedal settings, system info, calibration, motor config, etc.)
 - [x] Direction switch (GPIO29, toggle via settings)
 - [x] Foot pedal support (analog speed + digital start)
 - [x] Thread-safe stepper access (FreeRTOS mutex + atomic variables)
@@ -53,6 +64,8 @@
 - [x] 8 accent color themes with live switching
 - [x] Display settings (brightness slider, dim timeout)
 - [x] System info screen (core load, heap, PSRAM, uptime)
+- [x] Diagnostics screen (live ESTOP/ALM/DIR/pedal/ENA/RPM status)
+- [x] Pedal settings screen (GPIO33 arm/disarm + ADS1115 status)
 - [x] Motor configuration UI (microstepping, acceleration, calibration)
 - [x] Countdown before start (configurable 1-10s delay with visual countdown)
 - [x] All 5 welding modes tested on hardware
