@@ -1,13 +1,42 @@
 # Roadmap
 
-## v2.0.6 — Current Release (diagnostics and preset polish)
+## v2.1.0 - Current Release (V5 UI and input reliability)
+
+### v2.1.0 (2026-10-02)
+- [x] V5 UI across 22 screens, idle RPM +/− and visible fault reset
+- [x] STOP generation/latch, pedal freshness/release and JOG renewal gates
+- [x] Persistence retries, input handling and CI coverage
+- [x] USB-C live mirror speed-up via LVGL partial flush / dirty-rectangle streaming
+- [x] Simulator screenshot export for all registered screens
+- [x] Calibration screen readability pass with verify-before-save guard
+
+### v2.0.9 (2026-04-30)
+- [x] **`FW_VERSION` v2.0.9** - firmware and bundled documentation synced to current release
+- [x] Real TIG welding validated with ESP32-P4 screen, stepper driver, and motor PSU inside one grounded metal enclosure
+- [x] README, docs, and wiki now document the TIG HF enclosure requirement
+
+## v2.0.8 - version alignment
+
+Historical release; v2.1.0 above is current.
+
+### v2.0.8 (2026-04-29)
+- [x] **`FW_VERSION` v2.0.8** — README, STATUS, wiki, implementation docs, UI SVGs, issue templates synced to canonical release tag
+
+## v2.0.7 — dark/light UI + header contrast
+
+### v2.0.7 (2026-04-27)
+- [x] **Display Settings > UI MODE** — DARK (POST industrial) vs LIGHT (warm cream HMI reference), persisted as NVS `cfg` JSON **`color_scheme`** (`0`/`1`)
+- [x] Runtime neutral palettes (`NEUT_DARK` / `NEUT_LIGHT`) + **`COL_HDR_MUTED`** for secondary header text on the dark header bar
+- [x] README, STATUS, wiki, implementation docs, UI SVG sync
+
+## v2.0.6 — diagnostics and preset polish
 
 ### v2.0.6 (2026-04-26)
 - [x] Diagnostics screen with live GPIO/fault/motion-block state
 - [x] RAM event log for START/STOP, pedal, program, state and fault events
 - [x] Pedal Settings screen for GPIO33 arm/disarm and ADS1115 status
 - [x] ProgramExecutor applies direction, workpiece diameter, pulse cycles, step repeats/dwell, soft start and auto-stop timer fields
-- [x] Main START race fix with overwrite command queue and stale STOP cleanup
+- [x] Historical START fix used a latest-command queue; v2.1.0 supersedes it with a separate STOP latch and generation checks
 - [x] Workpiece diameter stored per STEP preset
 - [x] README, wiki, status and UI SVG documentation sync
 
@@ -28,7 +57,7 @@
 ## v2.0.4 — main UI, jog, SMP
 
 ### v2.0.4 (2026-04-12)
-- [x] Main screen pot-only RPM gauge (no +/-), larger gauge, centered RPM display
+- [x] Historical pot-only main gauge; superseded by V5 idle RPM +/− and the orange speed panel in v2.1.0
 - [x] Jog screen RPM row cleanup (no stray range label; non-overlapping +/-)
 - [x] Control state memory ordering; `programsDirty` atomic; `g_settings_mutex` hardening; `rpm_buttons_enabled` removed
 
@@ -54,7 +83,7 @@
 - [x] Display/Motor Config UI polish
 
 ### v2.0.0 Features (2026-04-03)
-- [x] 21 active LVGL root screens + E-STOP overlay (settings, diagnostics, pedal settings, system info, calibration, motor config, etc.)
+- [x] 22 registered LVGL root screens + E-STOP overlay (settings, diagnostics, pedal settings, system info, calibration, motor config, etc.)
 - [x] Direction switch (GPIO29, toggle via settings)
 - [x] Foot pedal support (analog speed + digital start)
 - [x] Thread-safe stepper access (FreeRTOS mutex + atomic variables)

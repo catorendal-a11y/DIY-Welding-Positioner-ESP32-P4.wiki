@@ -2,19 +2,31 @@
 
 **ESP32-P4 / C6 GUITION JC4880P443C** | Open-source firmware for TIG/MIG welding rotators
 
-## Current Status: v2.0.6 — diagnostics and preset polish
+## Current Status: v2.1.0 - V5 UI and input reliability
 
-Release **v2.0.6** adds the Diagnostics event log, per-preset workpiece diameter for STEP programs, Pedal Settings, Diagnostics, ProgramExecutor polish, start-request race fixes and documentation sync. Release **v2.0.5** previously centralised cross-core atomics, added `fatal_halt()`, release-visible `LOG_E`, non-blocking ADS1115 reads and boot-time ESTOP de-floating. See `CHANGELOG.md` for the full list.
+Release **v2.1.0** is the current firmware identifier (**`FW_VERSION`**), with V5 UI, STOP/pedal/JOG interlocks and persistence fixes. The previous v2.0.9 release documented TIG welding validation: the controller works during welding when the ESP32-P4 screen, stepper driver, and motor PSU are installed inside the same grounded metal enclosure.
 
-All core features tested and confirmed working on real hardware:
+Earlier releases include v2.0.8 version alignment and v2.0.7 dark/light mode. See the repository changelog for history.
 
-- Motor rotation with live RPM adjustment (potentiometer + foot pedal; main screen has no RPM +/-)
+## Current release and UI
+
+[Download v2.1.0](https://github.com/catorendal-a11y/DIY-Welding-Positioner-ESP32-P4/releases/tag/v2.1.0) · [Flashing instructions](https://github.com/catorendal-a11y/DIY-Welding-Positioner-ESP32-P4/blob/master/docs/releases/FLASHING.md) · [Validation and improvements](https://github.com/catorendal-a11y/DIY-Welding-Positioner-ESP32-P4/blob/master/docs/IMPROVEMENTS_2026-10-01.md)
+
+![V5 main screen](https://raw.githubusercontent.com/catorendal-a11y/DIY-Welding-Positioner-ESP32-P4/master/docs/images/ui_runtime_v5/01_MAIN.png)
+
+Actual LVGL simulator capture with example data. Main RPM +/− controls operate while idle; physical direction-switch priority and fault gates remain effective.
+
+Implemented features (latest update verified in native tests and simulator; physical safety checks remain bench work):
+
+- Motor rotation with live RPM adjustment (potentiometer + foot pedal; V5 main screen has idle RPM +/− controls)
 - All 5 welding modes (Continuous, Jog, Pulse, Step, Timer)
-- Hardware E-STOP with <0.5ms response + UI reset
+- E-STOP input disables ENA and latches a fault; explicit guarded UI reset
 - 16 program preset save/load (NVS JSON blobs; legacy LittleFS migration on first boot if needed)
-- 21 active LVGL root screens (`ScreenId`) plus E-STOP overlay; settings, diagnostics, pedal settings, system info, calibration
+- 22 registered LVGL root screens (`ScreenId`) plus E-STOP overlay; settings, diagnostics, pedal settings, system info, calibration
+- USB-C live mirror for the real device UI, plus simulator screenshot export for all screens
 - Direction switch (GPIO29), foot pedal support
-- 8 accent color themes, brightness control, dim timeout
+- 8 accent color themes, dark or light UI mode (Display UI MODE), brightness control, dim timeout
+- TIG HF welding works when electronics are inside one grounded metal enclosure
 
 ## Quick Links
 
@@ -28,7 +40,7 @@ All core features tested and confirmed working on real hardware:
 
 ## Project Overview
 
-Open-source welding positioner controller for rotary welding tables, pipe welding rotators, and automated fabrication systems. Controls a NEMA 23 stepper motor through a **1:108** drivetrain (NMRV030 + spur) with precise RPM control (**0.001–3.0 RPM** workpiece absolute limits in `config.h`; Motor Config stores a lower **max RPM** ceiling in NVS if desired).
+Open-source welding positioner controller for rotary welding tables, pipe welding rotators, and automated fabrication systems. Controls a NEMA 23 stepper motor through a **1:108** drivetrain (NMRV030 + spur) with precise RPM control (**0.001-3.0 RPM** workpiece absolute limits in `config.h`; Motor Config stores a lower **max RPM** ceiling in NVS if desired).
 
 ### Key Specs
 
@@ -41,7 +53,7 @@ Open-source welding positioner controller for rotary welding tables, pipe weldin
 | Motor Driver | FastAccelStepper 0.33.x (RMT hardware pulses) |
 | Gear Ratio | **1:108** total (60 x 72/40, NMRV030 + spur) |
 | Microstepping | 1/4, 1/8, 1/16, 1/32 (selectable) |
-| RPM Range | 0.001 – 3.0 RPM (`MIN_RPM`/`MAX_RPM`); UI max ≤ cap via Motor Config (NVS). Roadmap: higher limits with DM542T |
+| RPM Range | 0.001-3.0 RPM (`MIN_RPM`/`MAX_RPM`); UI max <= cap via Motor Config (NVS). Roadmap: higher limits with DM542T |
 | Storage | NVS (`Preferences`) + ArduinoJson blobs `cfg` / `prs` (16 presets, settings); one-time LittleFS import |
 | Cross-core | `std::atomic` with explicit memory ordering; single source of truth in `src/app_state.h` |
 
@@ -56,6 +68,7 @@ src/
   safety/               - E-STOP ISR + watchdog
   storage/              - NVS persistence (+ legacy LittleFS migration)
   ui/                   - LVGL screens, display init, touch, theme
+  mirror/               - Optional USB-C live mirror protocol/task
 docs/
   images/               - SVG wiring diagrams, UI mockups
 wiki/                   - GitHub Wiki pages

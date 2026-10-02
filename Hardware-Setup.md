@@ -14,6 +14,19 @@
 | **Direction Switch** | SPDT toggle | 1 | CW/CCW |
 | **Foot Pedal** | Analog pot + momentary switch | 1 | Optional |
 | **DC-DC Converter** | 36V or 24V -> 5V 2A | 1 | If not using USB-C for ESP32 |
+| **Metal enclosure** | Grounded aluminum/steel | 1 | Required for TIG HF-start welding |
+
+## TIG HF Enclosure Requirement
+
+Real TIG welding validation has been completed. The controller works during welding when the ESP32-P4 screen, stepper driver, and motor PSU are installed inside the same grounded metal enclosure.
+
+Do not weld with open bench wiring near an HF-start TIG machine. HF noise can reset the ESP32-P4, freeze touch/I2C, or create false GPIO/ADC inputs.
+
+- Bond the enclosure to protective earth / welding chassis ground.
+- Keep motor wiring away from E-STOP, pedal, pot, STEP/DIR/ENA, and I2C wiring.
+- Use shielded external cables where practical.
+- Terminate shields at the controller enclosure side.
+- Add ferrites if HF start still causes resets or glitches.
 
 ## DIP stepper driver configuration
 
@@ -30,7 +43,7 @@ Default firmware uses **1/16** (3200 pulses/rev with DM542T). Motor Config also 
 
 ### ESP32-P4 to driver (signal wires)
 
-Most PUL/DIR boards use optically isolated inputs. Wire in **Common Ground** configuration:
+Most PUL/DIR boards use optically isolated inputs. The following is a legacy common-ground illustration; verify signal voltage, optocoupler current and **ENA HIGH disables** behavior for the exact driver before using it:
 
 1. Connect **PUL-**, **DIR-**, and **ENA-** together -> ESP32-P4 **GND**
 2. **PUL+** (Step) -> **GPIO 50**
@@ -49,7 +62,7 @@ Measured ADC range: 0-3315 (with 11dB attenuation on ESP32-P4).
 
 ### E-STOP (GPIO 34)
 
-Wire so **released (safe) = HIGH** and **pressed / fault = LOW** on GPIO 34 (matches `safety.cpp`: `INPUT_PULLUP`, **FALLING** ISR). See repository `docs/HARDWARE_SETUP.md` for a full discussion and EMI options.
+Wire the conditioned interface so **healthy = HIGH** and **pressed / fault = LOW** at GPIO34. A bare NC contact to GND gives the opposite logic. Verify cable-break and supply-loss behavior, plus ENA HIGH disable, before motor power. See the repository hardware guide and E-STOP measurement procedure.
 
 ### Direction Switch (CW/CCW)
 
@@ -88,7 +101,7 @@ GPIO 28, GPIO 14-19, and GPIO 54 may be PCB-routed toward the ESP32-C6 co-proces
 2. Then power the motor supply (24V or 36V on driver VM)
 3. Firmware holds ENA HIGH (motor disabled) on boot — safe by default
 
-## Validated Hardware
+## Historical hardware experience
 
 | Component | Status |
 |-----------|--------|
@@ -98,9 +111,9 @@ GPIO 28, GPIO 14-19, and GPIO 54 may be PCB-routed toward the ESP32-C6 co-proces
 | NMRV030 + spur (**1:108** total) | Tested |
 | 24–36V DC PSU (36V optimal) | Tested |
 | 10k Pot (LA42DWQ-22) | Tested |
-| NC E-STOP Button | Tested |
+| E-STOP circuit | Earlier build experience; current input contract requires physical verification |
 | Direction switch (GPIO 29) | Tested |
-| Foot pedal | Tested |
+| Foot pedal | Earlier build experience; new failure/release behavior needs bench checks |
 
 ### Known limitations (basic PUL/DIR drivers)
 
