@@ -1,6 +1,15 @@
 # Roadmap
 
-## v2.1.1 - Current Release
+## v2.2.0 - Current Release
+
+### v2.2.0 (2026-10-03)
+- [x] Idle screen saver with preview, configurable timeout and full wake-touch consumption
+- [x] Flat UI refinements, exact motor input, shared Cancel panels and fault priority
+- [x] Motion bounds/countdown/deadline, analog takeover and persistence corrections
+- [x] 459 production/native tests, simulator regressions and all-screen layout audit
+- [x] Three firmware variants and portable Windows simulator from validated CI
+
+## v2.1.1 - LVGL 9.6 and guided calibration
 
 ### v2.1.1 (2026-10-03)
 - [x] LVGL 9.6 / FastAccelStepper 1.4, explicit RMT and Core 0 channel allocation
@@ -27,7 +36,7 @@
 
 ## v2.0.8 - version alignment
 
-Historical release; v2.1.1 above is current.
+Historical release; v2.2.0 above is current.
 
 ### v2.0.8 (2026-04-29)
 - [x] **`FW_VERSION` v2.0.8** — README, STATUS, wiki, implementation docs, UI SVGs, issue templates synced to canonical release tag
@@ -35,7 +44,7 @@ Historical release; v2.1.1 above is current.
 ## v2.0.7 — dark/light UI + header contrast
 
 ### v2.0.7 (2026-04-27)
-- [x] **Display Settings > UI MODE** — DARK (POST industrial) vs LIGHT (warm cream HMI reference), persisted as NVS `cfg` JSON **`color_scheme`** (`0`/`1`)
+- [x] **Display Settings > Appearance** — DARK (POST industrial) vs LIGHT (warm cream HMI reference), persisted as NVS `cfg` JSON **`color_scheme`** (`0`/`1`)
 - [x] Runtime neutral palettes (`NEUT_DARK` / `NEUT_LIGHT`) + **`COL_HDR_MUTED`** for secondary header text on the dark header bar
 - [x] README, STATUS, wiki, implementation docs, UI SVG sync
 
@@ -101,7 +110,7 @@ Historical release; v2.1.1 above is current.
 - [x] ESTOP reset via Core 0 pending pattern
 - [x] Storage reliability (mutex, debounce, copy-based API)
 - [x] 8 accent color themes with live switching
-- [x] Display settings (brightness slider, dim timeout)
+- [x] Display settings (brightness slider, screen-saver timeout/preview)
 - [x] System info screen (core load, heap, PSRAM, uptime)
 - [x] Diagnostics screen (live ESTOP/ALM/DIR/pedal/ENA/RPM status)
 - [x] Pedal settings screen (GPIO33 arm/disarm + ADS1115 status)
